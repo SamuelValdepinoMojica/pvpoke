@@ -6,3 +6,6 @@ websockets
 numpy
 jupyter
 nest_asyncio
+wandb
+playwright
+pyyaml

@@ -1,0 +1,28 @@
+# Example sweep: matchups x algos x seeds, run N at a time.
+# Usage: python PVPOKE/scripts/run_sweep.py PVPOKE/configs/sweep.example.yaml [--dry-run]
+name: example_sweep
+
+timesteps: 150000        # steps per run
+n_evals: 10              # intermediate evaluations per run
+eval_episodes: 20
+parallel: 3              # runs at the same time (each uses its own browser + pair_id)
+base_pair_id: 10         # pair_ids base..base+parallel-1 are used
+
+battle_format: 1v1       # 1v1 | 3v3
+observation_mode: minimal   # minimal | full
+league: "1500 gobattleleague"
+
+wandb: false
+wandb_project: pvpoke-rl
+
+algos: [ppo]             # ppo | dqn | a2c
+seeds: [0, 1, 2]
+
+# Teams: CSV lines "pokemon,fast,charged1,charged2", separated by ';'.
+# Only the name = recommended moveset.
+matchups:
+  - {name: gligar_vs_whiscash, ally: "gligar", enemy: "whiscash"}
+
+# Optional extra arguments forwarded to each algorithm's training script
+# extra_args:
+#   ppo: ["--learning-rate", "0.0003"]

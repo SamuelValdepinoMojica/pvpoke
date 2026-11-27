@@ -170,11 +170,66 @@ python PVPOKE/scripts/train_qlearning.py --battle-format 1v1 --bins 25 --train-e
 
 Models and TensorBoard logs are saved to `PVPOKE/outputs/{algo}/{run-name}/`.
 
+**Scripts vs. notebooks.** There are two ways to train, both using the same `PVPokeEnv` and the same code in `PVPOKE/rl/`:
+
+- **Scripts (`PVPOKE/scripts/`)** — run from the terminal as shown above. Best for long runs, repeating experiments with different parameters, and Docker.
+- **Notebooks (`PVPOKE/experiment/`)** — e.g. `01_qlearning.ipynb`. Best for quick experiments and plotting.
+
+In both cases the PvPoke training page must be open in the browser with the same `pair_id` as the Python side (e.g. `http://localhost/pvpoke/src/train/?pair_id=0`, matching `--pair-id 0`), and the WebSocket broker must be running. Otherwise Python waits for a game state that never arrives.
+
+**Reproducibility (`--seed`).** All training scripts accept `--seed` (default `42` for PPO/DQN/A2C). It seeds the Python side: the network initialization, exploration and minibatch sampling (it is passed to the Stable Baselines 3 model, and `train_qlearning.py` seeds NumPy). Battle randomness lives in the JS simulator (`Math.random`) and is **not** seeded, so runs are not exactly reproducible even with the same seed. Compare algorithms using several seeds rather than a single run.
+
+#### Automated runs and multi-seed sweeps
+
+The manual workflow above (open the page, pick teams, press *Train Fast*, start the script) can be automated with a headless browser ([Playwright](https://playwright.dev)). Install it once in your environment:
+
+```bash
+pip install playwright pyyaml
+playwright install chromium
+```
+
+**One run** — `launch_run.py` starts the browser, waits for the battle, runs the training and always closes the browser at the end:
+
+```bash
+python PVPOKE/scripts/launch_run.py --algo ppo \
+    --ally gligar --enemy whiscash --matchup-name gligar_vs_whiscash \
+    --seed 0 --timesteps 150000 --wandb
+```
+
+Teams are CSV lines (`pokemon,fast,charged1,charged2`) separated by `;`; with only the name PvPoke uses the recommended moveset. Without `--ally/--enemy` the teams are random. Results go to `PVPOKE/outputs/{algo}/{matchup}_{algo}_s{seed}/` (including `final_eval.json` and logs in `launcher/`). Finished runs are skipped unless `--force` is passed.
+
+**Sweep** — `run_sweep.py` runs every combination of matchup × algorithm × seed, several in parallel (each with its own browser and `pair_id`). See [`PVPOKE/configs/sweep.example.yaml`](PVPOKE/configs/sweep.example.yaml):
+
+```bash
+python PVPOKE/scripts/run_sweep.py PVPOKE/configs/sweep.example.yaml --dry-run   # list the jobs
+python PVPOKE/scripts/run_sweep.py PVPOKE/configs/sweep.example.yaml
+```
+
+**Results table** — `summarize_results.py` reads every `final_eval.json` and prints the win rate (mean ± std over seeds) and the steps needed to converge:
+
+```bash
+python PVPOKE/scripts/summarize_results.py --out results.md
+```
+
+Each run's final evaluation plays `--final-eval-episodes` (default 100) episodes with the policy without exploration. A win is an episode with a positive return (the environment gives +1 win, -1 loss, 0 tie); `eval/win_rate` is also logged after every intermediate evaluation.
+
 ### Step 5 — Monitor training with TensorBoard
 
 ```bash
 tensorboard --logdir PVPOKE/outputs/ppo/ppo_run/logs
 ```
+
+#### Optional: Weights & Biases
+
+PPO, DQN and A2C can also log to [Weights & Biases](https://wandb.ai) (it mirrors the TensorBoard metrics and stores the run's hyperparameters). It is off by default.
+
+```bash
+pip install wandb
+wandb login
+python PVPOKE/scripts/train_ppo.py --run-name gligar_vs_whiscash --wandb --wandb-project pvpoke-rl
+```
+
+Use `WANDB_MODE=offline` to keep data local and upload later with `wandb sync`.
 
 ### Step 6 — Evaluate a trained agent
 
@@ -204,7 +259,11 @@ All scripts share these common arguments:
 | `--run-name` | `{algo}_run` | Experiment name for output folder |
 | `--output-dir` | `PVPOKE/outputs/{algo}` | Base output directory |
 | `--n-evals` | `5` | Number of intermediate evaluations |
-| `--eval-episodes` | `10` | Episodes per evaluation |
+| `--eval-episodes` | `10` | Episodes per intermediate evaluation |
+| `--final-eval-episodes` | `100` | Episodes of the final evaluation (PPO/DQN/A2C), saved to `final_eval.json` |
+| `--seed` | `42` | Random seed (PPO/DQN/A2C) |
+| `--pair-id` | `0` | Client/target ID pair (must match the page's `?pair_id=`) |
+| `--wandb` | off | Log to Weights & Biases (`--wandb-project`, `--wandb-entity`, `--wandb-group`) |
 
 Q-Learning specific:
 
@@ -259,13 +318,21 @@ pvpoke/
     ├── rl/
     │   ├── masked_dqn.py             # Custom DQN with masked Q-values
     │   ├── masked_a2c.py             # Custom A2C policy with masked logits
-    │   └── qlearning.py              # Tabular Q-Learning implementation
+    │   ├── qlearning.py              # Tabular Q-Learning implementation
+    │   ├── eval_utils.py             # Win-rate eval callbacks + final evaluation (final_eval.json)
+    │   └── wandb_utils.py            # Optional Weights & Biases integration
+    ├── configs/
+    │   └── sweep.example.yaml        # Example sweep (matchups x algos x seeds)
     ├── scripts/
     │   ├── train_ppo.py
     │   ├── train_dqn.py
     │   ├── train_a2c.py
     │   ├── train_qlearning.py
-    │   └── play.py
+    │   ├── play.py
+    │   ├── browser_runner.py         # Headless browser: sets up teams and starts training mode
+    │   ├── launch_run.py             # One full run (browser + training)
+    │   ├── run_sweep.py              # Parallel sweep from a YAML
+    │   └── summarize_results.py      # Results table (win rate mean ± std)
     └── outputs/                      # Training logs, checkpoints, TensorBoard
         ├── ppo/
         ├── dqn/
