@@ -205,6 +205,8 @@ python PVPOKE/scripts/run_sweep.py PVPOKE/configs/sweep.example.yaml --dry-run  
 python PVPOKE/scripts/run_sweep.py PVPOKE/configs/sweep.example.yaml
 ```
 
+While it runs it prints the overall progress (jobs done, elapsed time, estimated time left) and, every `--status-every` seconds (default 60), the progress and ETA of each running job. The estimates are rough: they improve after the first runs finish, and the final evaluation of each run is not counted in its steps.
+
 **Results table** — `summarize_results.py` reads every `final_eval.json` and prints the win rate (mean ± std over seeds) and the steps needed to converge:
 
 ```bash
