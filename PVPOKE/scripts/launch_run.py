@@ -60,6 +60,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--ready-timeout", type=int, default=120, help="Seconds to wait for the browser to be ready")
     p.add_argument("--timeout-min", type=int, default=0, help="Kill the run after N minutes (0 = no limit)")
     p.add_argument("--quiet", action="store_true", help="Do not echo the training output to the console")
+    p.add_argument("--torch-threads", type=int, default=1,
+                   help="CPU threads for PyTorch/NumPy in the training process (the network is tiny, and "
+                        "several runs in parallel would otherwise fight for the cores). 0 = do not limit")
     return p
 
 
@@ -155,7 +158,12 @@ def main() -> int:
             time.sleep(0.5)
 
         print(f"[launch] browser ready, starting {args.algo} training ({args.timesteps} steps)")
-        train = subprocess.Popen(train_cmd, stdout=train_fh, stderr=subprocess.STDOUT)
+        train_env = dict(os.environ)
+        if args.torch_threads > 0:
+            # Read when PyTorch / NumPy start, so they must be set in the child's environment.
+            for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
+                train_env[var] = str(args.torch_threads)
+        train = subprocess.Popen(train_cmd, stdout=train_fh, stderr=subprocess.STDOUT, env=train_env)
 
         start = time.time()
         while train.poll() is None:

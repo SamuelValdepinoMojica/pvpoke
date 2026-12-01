@@ -36,6 +36,8 @@ class PokemonGameClient {
 		this.revealedEnemyMoves = {};
 		this.lastEnemyChargedMoveTime = null;
 		this.shieldWindowMs = 2000;
+		// Diagnostic only: turns with a charged move, in execution order (sent in info.turnLog)
+		this.turnLog = [];
 
 
 
@@ -328,11 +330,20 @@ class PokemonGameClient {
 			reward: reward,
 			done: done,
 			validActions: validActions,
-			
+			// Diagnostic only (does not change the simulation): charge move priority of each
+			// player and Attack stats, so they can be compared with the episode results.
+			info: {
+				cmp: [players[0].getPriority(), players[1].getPriority()],
+				atk: [pokemon[0] && pokemon[0].stats ? pokemon[0].stats.atk : null,
+				      pokemon[1] && pokemon[1].stats ? pokemon[1].stats.atk : null],
+				turnLog: this.turnLog
+			},
+
 		};
 		//console.log("Estado del juego enviado:", gameState);
         this.isWaitingForServer = true;
         this.ws.send(JSON.stringify(gameState));
+		this.turnLog = [];
     }
 	close() {
         if (this.ws) {
@@ -1349,6 +1360,21 @@ function Battle(){
 	
 			// Sort actions by priority
 			turnActions.sort((a,b) => (a.settings.priority > b.settings.priority) ? -1 : ((b.settings.priority > a.settings.priority) ? 1 : 0));
+
+			// Diagnostic only: record turns with a charged move, in execution order (CMP check)
+			if(gameClient && gameClient.turnLog && turnActions.some(a => a.type == "charged")){
+				gameClient.turnLog.push({
+					turn: turns,
+					order: turnActions.map(a => ({
+						actor: a.actor,
+						type: a.type,
+						priority: a.settings.priority,
+						flag: pokemon[a.actor].priority,
+						atk: pokemon[a.actor].stats.atk,
+						oppCooldown: pokemon[a.actor == 0 ? 1 : 0].cooldown
+					}))
+				});
+			}
 	
 			// Process actions on this turn
 
@@ -2168,9 +2194,13 @@ function Battle(){
 					//poke.cooldown = 0;
 					action.settings.priority += 10;
 
-					// Set additional priority by attack stat
+					// Set additional priority by attack stat.
+					// +2 (not +1) so it outweighs the player priority flag (0/1): Attack decides
+					// charge move priority (CMP) and the flag only breaks ties when Attack is equal.
+					// With +1 the flag of the lower-Attack Pokemon cancelled the bonus and the tie
+					// was resolved by list order (agent first), which is not how the game works.
 					if(poke.stats.atk > opponent.stats.atk){
-						action.settings.priority++;
+						action.settings.priority += 2;
 					}
 				}
 

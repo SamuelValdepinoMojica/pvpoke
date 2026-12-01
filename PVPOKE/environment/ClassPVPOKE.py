@@ -143,7 +143,10 @@ class PVPokeEnv(gym.Env):
         self.current_meta = state.get("meta", {})
         observation = self.state_to_observation(current_state, self.current_meta)
         self.current_state = observation
-        
+        # The reset message also carries validActions; without this the first action of the
+        # episode would use the mask left over from the end of the previous one.
+        self._update_action_mask(state)
+
         # Create info dictionary with raw payload for algorithm-specific processing/debug.
         info = {
             "team_ally": current_state.get('teamAlly', {}) if current_state else {},
