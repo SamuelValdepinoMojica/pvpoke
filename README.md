@@ -73,7 +73,7 @@ The FastAPI server acts as a **message broker**: it does not process game logic.
 | Mandibuzz (400, unfavorable) | 9.0% ± 20.1 | 0.4% ± 0.9 | 0.0% |
 
 Notes:
-- No algorithm reaches 100% on every seed. PPO vs. Gligar converges (≥95% sustained) in 3 of 5 seeds; the 100% in the table above comes from a single run with the original setup and is not robust across seeds.
+- No algorithm reaches 100% on every seed in this sweep. PPO vs. Gligar converges (≥95% sustained) in 3 of 5 seeds. The 100% in the paper table above comes from the original experiments (several runs, one of them shown) and a different setup: 800,000 training steps instead of 150,000, and the charge move priority rule that was fixed afterwards (see below). The two tables are therefore not directly comparable.
 - Results follow the PvPoke battle ratings: the agent learns where the matchup leaves room to win and fails where it is strongly unfavorable.
 - Mandibuzz with PPO (9.0% ± 20.1) is driven by one seed; the others stay near 0%.
 - Hyperparameters were not tuned for this environment (defaults in `train_*.py`): PPO lr 3e-4, n_steps 2048, batch 64, 10 epochs, gamma 0.99; DQN lr 1e-4, buffer 50,000, learning starts 10,000, batch 128, gamma 0.999; A2C lr 1e-4, n_steps 10, gamma 0.99; all with a [128, 64, 32] network.
