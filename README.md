@@ -61,6 +61,24 @@ The FastAPI server acts as a **message broker**: it does not process game logic.
 | A2C | ~80% | Slow | Mid-training degradation |
 | **PPO** | **100%** | **< 50,000 steps** | High |
 
+### Multi-seed sweep (150,000 steps, 5 seeds, charge move priority fixed)
+
+> Setup: 1v1, `minimal` observation mode, action masking, Mantine (agent) vs. the matchup's simulator AI (difficulty 3), 150,000 training steps per run, 5 seeds (0-4), 100 final evaluation episodes per run. Win rate is mean ± std across seeds. The PvPoke battle rating of Mantine (1v1, 2-2 shields) is shown to classify each matchup. Full table (with convergence) in [`resultados.md`](resultados.md); reproduce with `PVPOKE/configs/sweep.example.yaml`.
+
+| Matchup (rating) | PPO | DQN | A2C |
+|------------------|-----|-----|-----|
+| Gligar (586, favorable) | **94.8% ± 2.6** | 77.8% ± 23.2 | 69.0% ± 21.1 |
+| Skarmory (475, even) | 42.6% ± 10.7 | 39.8% ± 4.9 | 34.0% ± 5.1 |
+| Vigoroth (427, unfavorable) | 0.0% | 0.0% | 0.0% |
+| Mandibuzz (400, unfavorable) | 9.0% ± 20.1 | 0.4% ± 0.9 | 0.0% |
+
+Notes:
+- No algorithm reaches 100% on every seed. PPO vs. Gligar converges (≥95% sustained) in 3 of 5 seeds; the 100% in the table above comes from a single run with the original setup and is not robust across seeds.
+- Results follow the PvPoke battle ratings: the agent learns where the matchup leaves room to win and fails where it is strongly unfavorable.
+- Mandibuzz with PPO (9.0% ± 20.1) is driven by one seed; the others stay near 0%.
+- Hyperparameters were not tuned for this environment (defaults in `train_*.py`): PPO lr 3e-4, n_steps 2048, batch 64, 10 epochs, gamma 0.99; DQN lr 1e-4, buffer 50,000, learning starts 10,000, batch 128, gamma 0.999; A2C lr 1e-4, n_steps 10, gamma 0.99; all with a [128, 64, 32] network.
+- An earlier version of the simulator gave the agent charge move priority in half of the episodes regardless of Attack (the per-episode priority flag cancelled the Attack bonus). With that bug Mantine vs. Vigoroth gave exactly 50% for PPO; with the rule fixed it is 0%. Results obtained before commit `1523f9161` are not comparable.
+
 ---
 
 ## Environment Specification
