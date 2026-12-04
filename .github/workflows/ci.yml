@@ -23,3 +23,55 @@ jobs:
 
       - name: Sintaxis de los scripts de Python
         run: python -m compileall -q PVPOKE
+
+  smoke-test:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Levantar Docker (simulador + broker)
+        run: docker compose -f docker/docker-compose.yml up -d --build
+
+      - name: Esperar a que la web y el broker respondan
+        run: |
+          for i in $(seq 1 30); do
+            curl -sf http://localhost/pvpoke/src/train/ > /dev/null && break
+            sleep 2
+          done
+          for i in $(seq 1 30); do
+            curl -s -o /dev/null http://localhost:8000/ && break
+            sleep 2
+          done
+          curl -sf http://localhost/pvpoke/src/train/ > /dev/null
+          curl -s -o /dev/null http://localhost:8000/
+
+      - name: Instalar dependencias de Python
+        run: |
+          pip install gymnasium numpy websockets nest_asyncio playwright
+          playwright install --with-deps chromium
+
+      - name: Abrir la batalla en el navegador (segundo plano)
+        run: |
+          nohup python PVPOKE/scripts/browser_runner.py --pair-id 0 \
+            --ally mantine --enemy gligar \
+            --ready-file ready.txt --duration 300 > browser.log 2>&1 &
+          for i in $(seq 1 60); do
+            [ -f ready.txt ] && exit 0
+            sleep 2
+          done
+          echo "La batalla no arrancó"; cat browser.log; exit 1
+
+      - name: Prueba de humo (episodios con acciones aleatorias)
+        run: python PVPOKE/scripts/smoke_test.py --pair-id 0 --episodes 2
+
+      - name: Logs si algo falló
+        if: failure()
+        run: |
+          echo "--- navegador ---"; cat browser.log || true
+          docker compose -f docker/docker-compose.yml logs
