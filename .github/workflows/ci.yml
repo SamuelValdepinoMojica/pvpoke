@@ -52,9 +52,14 @@ jobs:
           curl -s -o /dev/null http://localhost:8000/
 
       - name: Instalar dependencias de Python
-        run: |
-          pip install gymnasium numpy websockets nest_asyncio playwright
-          playwright install --with-deps chromium
+        timeout-minutes: 5
+        run: pip install gymnasium numpy websockets nest_asyncio playwright
+
+      - name: Instalar Chromium para Playwright
+        timeout-minutes: 5
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: playwright install --with-deps chromium
 
       - name: Abrir la batalla en el navegador (segundo plano)
         run: |
