@@ -7,6 +7,8 @@
 [![Gymnasium](https://img.shields.io/badge/Gymnasium-compatible-green)](https://gymnasium.farama.org)
 [![Docker](https://img.shields.io/badge/Docker-required-blue)](https://docker.com)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![CI](https://github.com/SamuelValdepinoMojica/pvpoke/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/SamuelValdepinoMojica/pvpoke/actions/workflows/ci.yml)
+[![Eval](https://github.com/SamuelValdepinoMojica/pvpoke/actions/workflows/eval.yml/badge.svg?branch=master)](https://github.com/SamuelValdepinoMojica/pvpoke/actions/workflows/eval.yml)
 
 ---
 
@@ -262,6 +264,28 @@ python PVPOKE/scripts/play.py --algo dqn --model-path PVPOKE/outputs/dqn/dqn_run
 
 # Evaluate A2C model
 python PVPOKE/scripts/play.py --algo a2c --model-path PVPOKE/outputs/a2c/a2c_run/models/a2c_final_model.zip --episodes 30
+```
+
+---
+
+## Continuous Integration
+
+Two GitHub Actions workflows check the project. Neither of them trains an agent.
+
+| Workflow | Runs on | What it checks |
+|----------|---------|----------------|
+| [`ci.yml`](.github/workflows/ci.yml), job `checks` | every push and pull request | Syntax of `Battle.js` and of the Python files in `PVPOKE/` |
+| [`ci.yml`](.github/workflows/ci.yml), job `smoke-test` | after `checks` passes | Starts the Docker stack and a headless browser, then plays 2 episodes with random valid actions to confirm that they finish |
+| [`eval.yml`](.github/workflows/eval.yml) | pushes that change `src/js/`, `PVPOKE/environment/`, `eval_check.py`, the CI model or the workflow itself, and manual runs | A fixed PPO model plays 20 episodes of Mantine vs Gligar and must win at least 15 |
+
+The evaluation is a regression check: the model in `PVPOKE/models/ci/` never changes, so a drop in wins points to a change in the simulator, the environment or a library. The simulator is not seeded, which is why the check uses a threshold instead of an exact result. If a change in the battle rules is intentional and alters this matchup, retrain the model and replace the file.
+
+To run the same checks locally, start the Docker stack and open the matchup in one terminal, then run the checks in another:
+
+```bash
+python PVPOKE/scripts/browser_runner.py --pair-id 0 --ally mantine --enemy gligar --duration 300
+python PVPOKE/scripts/smoke_test.py --pair-id 0
+python PVPOKE/scripts/eval_check.py --pair-id 0            # add --random to see the random-agent baseline
 ```
 
 ---
