@@ -7,6 +7,8 @@
 [![Gymnasium](https://img.shields.io/badge/Gymnasium-compatible-green)](https://gymnasium.farama.org)
 [![Docker](https://img.shields.io/badge/Docker-required-blue)](https://docker.com)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![CI](https://github.com/SamuelValdepinoMojica/pvpoke/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/SamuelValdepinoMojica/pvpoke/actions/workflows/ci.yml)
+[![Eval](https://github.com/SamuelValdepinoMojica/pvpoke/actions/workflows/eval.yml/badge.svg?branch=master)](https://github.com/SamuelValdepinoMojica/pvpoke/actions/workflows/eval.yml)
 
 ---
 
@@ -60,6 +62,24 @@ The FastAPI server acts as a **message broker**: it does not process game logic.
 | DQN | 100% | Moderate | Sensitive to buffer size |
 | A2C | ~80% | Slow | Mid-training degradation |
 | **PPO** | **100%** | **< 50,000 steps** | High |
+
+### Multi-seed sweep (150,000 steps, 5 seeds, charge move priority fixed)
+
+> Setup: 1v1, `minimal` observation mode, action masking, Mantine (agent) vs. the matchup's simulator AI (difficulty 3), 150,000 training steps per run, 5 seeds (0-4), 100 final evaluation episodes per run. Win rate is mean ± std across seeds. The PvPoke battle rating of Mantine (1v1, 2-2 shields) is shown to classify each matchup. Full table (with convergence) in [`resultados.md`](resultados.md); reproduce with `PVPOKE/configs/sweep.example.yaml`.
+
+| Matchup (rating) | PPO | DQN | A2C |
+|------------------|-----|-----|-----|
+| Gligar (586, favorable) | **94.8% ± 2.6** | 77.8% ± 23.2 | 69.0% ± 21.1 |
+| Skarmory (475, even) | 42.6% ± 10.7 | 39.8% ± 4.9 | 34.0% ± 5.1 |
+| Vigoroth (427, unfavorable) | 0.0% | 0.0% | 0.0% |
+| Mandibuzz (400, unfavorable) | 9.0% ± 20.1 | 0.4% ± 0.9 | 0.0% |
+
+Notes:
+- No algorithm reaches 100% on every seed in this sweep. PPO vs. Gligar converges (≥95% sustained) in 3 of 5 seeds. The 100% in the paper table above comes from the original experiments (several runs, one of them shown) and a different setup: 800,000 training steps instead of 150,000, and the charge move priority rule that was fixed afterwards (see below). The two tables are therefore not directly comparable.
+- Results follow the PvPoke battle ratings: the agent learns where the matchup leaves room to win and fails where it is strongly unfavorable.
+- Mandibuzz with PPO (9.0% ± 20.1) is driven by one seed; the others stay near 0%.
+- Hyperparameters were not tuned for this environment (defaults in `train_*.py`): PPO lr 3e-4, n_steps 2048, batch 64, 10 epochs, gamma 0.99; DQN lr 1e-4, buffer 50,000, learning starts 10,000, batch 128, gamma 0.999; A2C lr 1e-4, n_steps 10, gamma 0.99; all with a [128, 64, 32] network.
+- An earlier version of the simulator gave the agent charge move priority in half of the episodes regardless of Attack (the per-episode priority flag cancelled the Attack bonus). With that bug Mantine vs. Vigoroth gave exactly 50% for PPO; with the rule fixed it is 0%. Results obtained before commit `1523f9161` are not comparable.
 
 ---
 
@@ -170,11 +190,68 @@ python PVPOKE/scripts/train_qlearning.py --battle-format 1v1 --bins 25 --train-e
 
 Models and TensorBoard logs are saved to `PVPOKE/outputs/{algo}/{run-name}/`.
 
+**Scripts vs. notebooks.** There are two ways to train, both using the same `PVPokeEnv` and the same code in `PVPOKE/rl/`:
+
+- **Scripts (`PVPOKE/scripts/`)** — run from the terminal as shown above. Best for long runs, repeating experiments with different parameters, and Docker.
+- **Notebooks (`PVPOKE/experiment/`)** — e.g. `01_qlearning.ipynb`. Best for quick experiments and plotting.
+
+In both cases the PvPoke training page must be open in the browser with the same `pair_id` as the Python side (e.g. `http://localhost/pvpoke/src/train/?pair_id=0`, matching `--pair-id 0`), and the WebSocket broker must be running. Otherwise Python waits for a game state that never arrives.
+
+**Reproducibility (`--seed`).** All training scripts accept `--seed` (default `42` for PPO/DQN/A2C). It seeds the Python side: the network initialization, exploration and minibatch sampling (it is passed to the Stable Baselines 3 model, and `train_qlearning.py` seeds NumPy). Battle randomness lives in the JS simulator (`Math.random`) and is **not** seeded, so runs are not exactly reproducible even with the same seed. Compare algorithms using several seeds rather than a single run.
+
+#### Automated runs and multi-seed sweeps
+
+The manual workflow above (open the page, pick teams, press *Train Fast*, start the script) can be automated with a headless browser ([Playwright](https://playwright.dev)). Install it once in your environment:
+
+```bash
+pip install playwright pyyaml
+playwright install chromium
+```
+
+**One run** — `launch_run.py` starts the browser, waits for the battle, runs the training and always closes the browser at the end:
+
+```bash
+python PVPOKE/scripts/launch_run.py --algo ppo \
+    --ally gligar --enemy whiscash --matchup-name gligar_vs_whiscash \
+    --seed 0 --timesteps 150000 --wandb
+```
+
+Teams are CSV lines (`pokemon,fast,charged1,charged2`) separated by `;`; with only the name PvPoke uses the recommended moveset. Without `--ally/--enemy` the teams are random. Results go to `PVPOKE/outputs/{algo}/{matchup}_{algo}_s{seed}/` (including `final_eval.json` and logs in `launcher/`). Finished runs are skipped unless `--force` is passed.
+
+**Sweep** — `run_sweep.py` runs every combination of matchup × algorithm × seed, several in parallel (each with its own browser and `pair_id`). See [`PVPOKE/configs/sweep.example.yaml`](PVPOKE/configs/sweep.example.yaml):
+
+```bash
+python PVPOKE/scripts/run_sweep.py PVPOKE/configs/sweep.example.yaml --dry-run   # list the jobs
+python PVPOKE/scripts/run_sweep.py PVPOKE/configs/sweep.example.yaml
+```
+
+While it runs it prints the overall progress (jobs done, elapsed time, estimated time left) and, every `--status-every` seconds (default 60), the progress and ETA of each running job. The estimates are rough: they improve after the first runs finish, and the final evaluation of each run is not counted in its steps.
+
+**Results table** — `summarize_results.py` reads every `final_eval.json` and prints the win rate (mean ± std over seeds) and the steps needed to converge:
+
+```bash
+python PVPOKE/scripts/summarize_results.py --out results.md
+```
+
+Each run's final evaluation plays `--final-eval-episodes` (default 100) episodes with the policy without exploration. A win is an episode with a positive return (the environment gives +1 win, -1 loss, 0 tie); `eval/win_rate` is also logged after every intermediate evaluation.
+
 ### Step 5 — Monitor training with TensorBoard
 
 ```bash
 tensorboard --logdir PVPOKE/outputs/ppo/ppo_run/logs
 ```
+
+#### Optional: Weights & Biases
+
+PPO, DQN and A2C can also log to [Weights & Biases](https://wandb.ai) (it mirrors the TensorBoard metrics and stores the run's hyperparameters). It is off by default.
+
+```bash
+pip install wandb
+wandb login
+python PVPOKE/scripts/train_ppo.py --run-name gligar_vs_whiscash --wandb --wandb-project pvpoke-rl
+```
+
+Use `WANDB_MODE=offline` to keep data local and upload later with `wandb sync`.
 
 ### Step 6 — Evaluate a trained agent
 
@@ -187,6 +264,28 @@ python PVPOKE/scripts/play.py --algo dqn --model-path PVPOKE/outputs/dqn/dqn_run
 
 # Evaluate A2C model
 python PVPOKE/scripts/play.py --algo a2c --model-path PVPOKE/outputs/a2c/a2c_run/models/a2c_final_model.zip --episodes 30
+```
+
+---
+
+## Continuous Integration
+
+Two GitHub Actions workflows check the project. Neither of them trains an agent.
+
+| Workflow | Runs on | What it checks |
+|----------|---------|----------------|
+| [`ci.yml`](.github/workflows/ci.yml), job `checks` | every push and pull request | Syntax of `Battle.js` and of the Python files in `PVPOKE/` |
+| [`ci.yml`](.github/workflows/ci.yml), job `smoke-test` | after `checks` passes | Starts the Docker stack and a headless browser, then plays 2 episodes with random valid actions to confirm that they finish |
+| [`eval.yml`](.github/workflows/eval.yml) | pushes that change `src/js/`, `PVPOKE/environment/`, `eval_check.py`, the CI model or the workflow itself, and manual runs | A fixed PPO model plays 20 episodes of Mantine vs Gligar and must win at least 15 |
+
+The evaluation is a regression check: the model in `PVPOKE/models/ci/` never changes, so a drop in wins points to a change in the simulator, the environment or a library. The simulator is not seeded, which is why the check uses a threshold instead of an exact result. If a change in the battle rules is intentional and alters this matchup, retrain the model and replace the file.
+
+To run the same checks locally, start the Docker stack and open the matchup in one terminal, then run the checks in another:
+
+```bash
+python PVPOKE/scripts/browser_runner.py --pair-id 0 --ally mantine --enemy gligar --duration 300
+python PVPOKE/scripts/smoke_test.py --pair-id 0
+python PVPOKE/scripts/eval_check.py --pair-id 0            # add --random to see the random-agent baseline
 ```
 
 ---
@@ -204,7 +303,11 @@ All scripts share these common arguments:
 | `--run-name` | `{algo}_run` | Experiment name for output folder |
 | `--output-dir` | `PVPOKE/outputs/{algo}` | Base output directory |
 | `--n-evals` | `5` | Number of intermediate evaluations |
-| `--eval-episodes` | `10` | Episodes per evaluation |
+| `--eval-episodes` | `10` | Episodes per intermediate evaluation |
+| `--final-eval-episodes` | `100` | Episodes of the final evaluation (PPO/DQN/A2C), saved to `final_eval.json` |
+| `--seed` | `42` | Random seed (PPO/DQN/A2C) |
+| `--pair-id` | `0` | Client/target ID pair (must match the page's `?pair_id=`) |
+| `--wandb` | off | Log to Weights & Biases (`--wandb-project`, `--wandb-entity`, `--wandb-group`) |
 
 Q-Learning specific:
 
@@ -259,13 +362,21 @@ pvpoke/
     ├── rl/
     │   ├── masked_dqn.py             # Custom DQN with masked Q-values
     │   ├── masked_a2c.py             # Custom A2C policy with masked logits
-    │   └── qlearning.py              # Tabular Q-Learning implementation
+    │   ├── qlearning.py              # Tabular Q-Learning implementation
+    │   ├── eval_utils.py             # Win-rate eval callbacks + final evaluation (final_eval.json)
+    │   └── wandb_utils.py            # Optional Weights & Biases integration
+    ├── configs/
+    │   └── sweep.example.yaml        # Example sweep (matchups x algos x seeds)
     ├── scripts/
     │   ├── train_ppo.py
     │   ├── train_dqn.py
     │   ├── train_a2c.py
     │   ├── train_qlearning.py
-    │   └── play.py
+    │   ├── play.py
+    │   ├── browser_runner.py         # Headless browser: sets up teams and starts training mode
+    │   ├── launch_run.py             # One full run (browser + training)
+    │   ├── run_sweep.py              # Parallel sweep from a YAML
+    │   └── summarize_results.py      # Results table (win rate mean ± std)
     └── outputs/                      # Training logs, checkpoints, TensorBoard
         ├── ppo/
         ├── dqn/

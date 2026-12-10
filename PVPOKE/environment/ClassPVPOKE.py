@@ -143,7 +143,10 @@ class PVPokeEnv(gym.Env):
         self.current_meta = state.get("meta", {})
         observation = self.state_to_observation(current_state, self.current_meta)
         self.current_state = observation
-        
+        # The reset message also carries validActions; without this the first action of the
+        # episode would use the mask left over from the end of the previous one.
+        self._update_action_mask(state)
+
         # Create info dictionary with raw payload for algorithm-specific processing/debug.
         info = {
             "team_ally": current_state.get('teamAlly', {}) if current_state else {},
@@ -228,16 +231,16 @@ class PVPokeEnv(gym.Env):
         obs = []
         fast = pokemon_data.get("fastMove", {})
         obs.extend(self.type_to_one_hot(fast.get("type", "")))
-        obs.append(self._normalized_value(fast, "power", "powerRaw", divisor=20.0, meta=meta, divisor_key="fastPowerDiv"))
-        obs.append(self._normalized_value(fast, "energyGain", "energyGainRaw", divisor=20.0, meta=meta, divisor_key="fastEnergyGainDiv"))
-        obs.append(self._normalized_value(fast, "cooldown", "cooldownRaw", divisor=4000.0, meta=meta, divisor_key="fastCooldownDiv"))
+        obs.append(self._normalized_value(fast, "power", divisor=20.0, meta=meta, divisor_key="fastPowerDiv"))
+        obs.append(self._normalized_value(fast, "energyGain", divisor=20.0, meta=meta, divisor_key="fastEnergyGainDiv"))
+        obs.append(self._normalized_value(fast, "cooldown", divisor=4000.0, meta=meta, divisor_key="fastCooldownDiv"))
         charged_list = pokemon_data.get("chargedMoves", [])
         for j in range(2):
             if j < len(charged_list):
                 cm = charged_list[j]
                 obs.extend(self.type_to_one_hot(cm.get("type", "")))
-                obs.append(self._normalized_value(cm, "power", "powerRaw", divisor=200.0, meta=meta, divisor_key="chargedPowerDiv"))
-                obs.append(self._normalized_value(cm, "energy", "energyRaw", divisor=100.0, meta=meta, divisor_key="chargedEnergyDiv"))
+                obs.append(self._normalized_value(cm, "power", divisor=200.0, meta=meta, divisor_key="chargedPowerDiv"))
+                obs.append(self._normalized_value(cm, "energy", divisor=100.0, meta=meta, divisor_key="chargedEnergyDiv"))
             else:
                 obs.extend([0] * len(self.pokemon_types))
                 obs.append(0)
@@ -249,7 +252,7 @@ class PVPokeEnv(gym.Env):
         obs = []
         fast = pokemon_data.get("fastMove", {})
         obs.extend(self.type_to_one_hot(fast.get("type", "")))
-        obs.append(self._normalized_value(fast, "cooldown", "cooldownRaw", divisor=4000.0, meta=meta, divisor_key="fastCooldownDiv"))
+        obs.append(self._normalized_value(fast, "cooldown", divisor=4000.0, meta=meta, divisor_key="fastCooldownDiv"))
         charged_list = pokemon_data.get("chargedMoves", [])
         for j in range(2):
             if j < len(charged_list):
@@ -268,17 +271,17 @@ class PVPokeEnv(gym.Env):
             # Ally: energy + hp for each pokemon, then shields.
             for i in range(1, self.num_pokemon + 1):
                 pokemon = state['teamAlly'].get(f'pokemon{i}', {})
-                observation.append(self._normalized_value(pokemon, "energy", "energyRaw", divisor=100.0, meta=meta, divisor_key="energyDiv"))
-                observation.append(self._normalized_value(pokemon, "hp", "hpRaw", max_key="hpMax"))
-            observation.append(self._normalized_value(state['teamAlly'], "shield", "shieldRaw", divisor=2.0, meta=meta, divisor_key="shieldDiv"))
+                observation.append(self._normalized_value(pokemon, "energy", divisor=100.0, meta=meta, divisor_key="energyDiv"))
+                observation.append(self._normalized_value(pokemon, "hp", max_key="hpMax"))
+            observation.append(self._normalized_value(state['teamAlly'], "shield", divisor=2.0, meta=meta, divisor_key="shieldDiv"))
             passthrough_indices.append(len(observation) - 1)
 
             # Enemy: energy + hp for each pokemon, then shields.
             for i in range(1, self.num_pokemon + 1):
                 pokemon = state['teamEnemy'].get(f'pokemon{i}', {})
-                observation.append(self._normalized_value(pokemon, "energy", "energyRaw", divisor=100.0, meta=meta, divisor_key="energyDiv"))
-                observation.append(self._normalized_value(pokemon, "hp", "hpRaw", max_key="hpMax"))
-            observation.append(self._normalized_value(state['teamEnemy'], "shield", "shieldRaw", divisor=2.0, meta=meta, divisor_key="shieldDiv"))
+                observation.append(self._normalized_value(pokemon, "energy", divisor=100.0, meta=meta, divisor_key="energyDiv"))
+                observation.append(self._normalized_value(pokemon, "hp", max_key="hpMax"))
+            observation.append(self._normalized_value(state['teamEnemy'], "shield", divisor=2.0, meta=meta, divisor_key="shieldDiv"))
             passthrough_indices.append(len(observation) - 1)
 
             obs_array = np.array(observation, dtype=np.float32)
@@ -292,15 +295,14 @@ class PVPokeEnv(gym.Env):
         # Información del equipo aliado
         for i in range(1, self.num_pokemon + 1):
             pokemon = state['teamAlly'].get(f'pokemon{i}', {})
-            observation.append(self._normalized_value(pokemon, "energy", "energyRaw", divisor=100.0, meta=meta, divisor_key="energyDiv"))
-            observation.append(self._normalized_value(pokemon, "hp", "hpRaw", max_key="hpMax"))
+            observation.append(self._normalized_value(pokemon, "energy", divisor=100.0, meta=meta, divisor_key="energyDiv"))
+            observation.append(self._normalized_value(pokemon, "hp", max_key="hpMax"))
             
             # Incluir dex y tipos para todos los formatos
             observation.append(
                 self._normalized_value(
                     pokemon,
                     "dex",
-                    "dexRaw",
                     divisor=self.dex_divisor,
                     meta=meta,
                     divisor_key="dexDiv",
@@ -314,7 +316,7 @@ class PVPokeEnv(gym.Env):
             observation.extend(self._parse_ally_move_data(pokemon, meta=meta))
 
         # Escudos del aliado
-        observation.append(self._normalized_value(state['teamAlly'], "shield", "shieldRaw", divisor=2.0, meta=meta, divisor_key="shieldDiv"))
+        observation.append(self._normalized_value(state['teamAlly'], "shield", divisor=2.0, meta=meta, divisor_key="shieldDiv"))
         passthrough_indices.append(len(observation) - 1)
         
         # Para 3v3, incluir pokémon restantes y currentPokemon como one-hot
@@ -327,15 +329,14 @@ class PVPokeEnv(gym.Env):
         # Información del equipo enemigo
         for i in range(1, self.num_pokemon + 1):
             pokemon = state['teamEnemy'].get(f"pokemon{i}", {})
-            observation.append(self._normalized_value(pokemon, "energy", "energyRaw", divisor=100.0, meta=meta, divisor_key="energyDiv"))
-            observation.append(self._normalized_value(pokemon, "hp", "hpRaw", max_key="hpMax"))
+            observation.append(self._normalized_value(pokemon, "energy", divisor=100.0, meta=meta, divisor_key="energyDiv"))
+            observation.append(self._normalized_value(pokemon, "hp", max_key="hpMax"))
             
             # Incluir dex y tipos para todos los formatos
             observation.append(
                 self._normalized_value(
                     pokemon,
                     "dex",
-                    "dexRaw",
                     divisor=self.dex_divisor,
                     meta=meta,
                     divisor_key="dexDiv",
@@ -349,7 +350,7 @@ class PVPokeEnv(gym.Env):
             observation.extend(self._parse_enemy_move_data(pokemon, meta=meta))
 
         # Escudos del enemigo
-        observation.append(self._normalized_value(state['teamEnemy'], "shield", "shieldRaw", divisor=2.0, meta=meta, divisor_key="shieldDiv"))
+        observation.append(self._normalized_value(state['teamEnemy'], "shield", divisor=2.0, meta=meta, divisor_key="shieldDiv"))
         passthrough_indices.append(len(observation) - 1)
         
         # Para 3v3, incluir pokémon restantes y currentPokemon como one-hot
@@ -401,9 +402,8 @@ class PVPokeEnv(gym.Env):
 
         return raw_remaining
 
-    def _normalized_value(self, source, norm_key, raw_key=None, divisor=None, max_key=None, meta=None, divisor_key=None):
-        raw_field = raw_key if (raw_key is not None and raw_key in source) else norm_key
-        raw_val = float(source.get(raw_field, 0.0))
+    def _normalized_value(self, source, norm_key, divisor=None, max_key=None, meta=None, divisor_key=None):
+        raw_val = float(source.get(norm_key, 0.0))
 
         # Preserve integer counters in discrete mode.
         if self.preprocess_mode == "discrete" and norm_key in ["shield", "remainingPokemon", "currentPokemon"]:

@@ -26,6 +26,8 @@ from sb3_contrib.common.maskable.evaluation import evaluate_policy
 
 # Custom Environment import
 from environment.ClassPVPOKE import PVPokeEnv
+from rl.wandb_utils import add_wandb_args, init_wandb
+from rl.eval_utils import WinRateMaskableEvalCallback, add_eval_args, run_final_evaluation
 
 # ==========================================
 # Action Masking Helper Function
@@ -69,7 +71,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--eval-episodes", type=int, default=10, help="Number of episodes to play during each evaluation.")
     parser.add_argument("--run-name", default="ppo_run", help="Name of the experiment run")
     parser.add_argument("--output-dir", default=str(ROOT_DIR / "outputs" / "ppo"), help="Output directory")
-    
+    parser.add_argument("--seed", type=int, default=42, help="Random seed for reproducibility")
+    add_wandb_args(parser)
+    add_eval_args(parser)
+
     return parser
 
 def resolve_ids(pair_id: int, client_id: str, target_id: str) -> tuple[str, str]:
@@ -109,7 +114,13 @@ def main() -> None:
     # 1. Initialize ONE single environment connection
     env = make_env(args.ws_uri, client_id, target_id, args.battle_format, args.observation_mode)
 
+    wandb_run = None
     try:
+        # Optional W&B logging (must start before the model is created)
+        wandb_callback = None
+        if args.wandb:
+            wandb_run, wandb_callback = init_wandb(args, "ppo")
+
         # 2. Build the MaskablePPO Model
         model = MaskablePPO(
             policy="MlpPolicy",
@@ -126,11 +137,14 @@ def main() -> None:
             policy_kwargs={"net_arch": [128, 64, 32]},
             device="cuda" if torch.cuda.is_available() else "cpu",
             verbose=1,
+            seed=args.seed
         )
 
         # 3. Setup Callbacks
         callbacks = []
-        
+        if wandb_callback is not None:
+            callbacks.append(wandb_callback)
+
         checkpoint_callback = CheckpointCallback(
             save_freq=args.save_freq,
             save_path=model_dir,
@@ -147,7 +161,7 @@ def main() -> None:
         # Inject Intermediate Evaluation if frequency > 0
         if eval_freq > 0:
             # We MUST use MaskableEvalCallback for sb3_contrib
-            eval_callback = MaskableEvalCallback(
+            eval_callback = WinRateMaskableEvalCallback(
                 env, 
                 best_model_save_path=model_dir,
                 log_path=model_dir,
@@ -176,16 +190,23 @@ def main() -> None:
         logging.info(f"Training finished in {duration/60:.2f} minutes. Model saved to {final_path}")
 
         # 6. Post-Training Evaluation (Using sb3_contrib's maskable evaluate_policy)
-        logging.info("Starting post-training evaluation (30 episodes)...")
-        mean_reward, std_reward = evaluate_policy(
-            model, 
-            env, 
-            n_eval_episodes=30, 
-            deterministic=True
+        logging.info(f"Starting final post-training evaluation ({args.final_eval_episodes} episodes)...")
+        stats = run_final_evaluation(
+            model, env, evaluate_policy, args.final_eval_episodes,
+            out_path=os.path.join(os.path.dirname(model_dir), "final_eval.json"),
+            meta={"algo": "ppo", "seed": args.seed, "run_name": args.run_name,
+                  "battle_format": args.battle_format, "observation_mode": args.observation_mode,
+                  "total_timesteps": args.total_timesteps},
+            wandb_run=wandb_run,
         )
-        logging.info(f"Final Evaluation Results: Mean Reward: {mean_reward:.2f} +/- {std_reward:.2f}")
+        logging.info(
+            f"Final Evaluation Results: Win rate: {stats['win_rate'] * 100:.1f}% "
+            f"(ties {stats['tie_rate'] * 100:.1f}%) | Mean Reward: {stats['mean_reward']:.2f} +/- {stats['std_reward']:.2f}"
+        )
 
     finally:
+        if wandb_run is not None:
+            wandb_run.finish()
         # Close WebSocket connection cleanly
         env.close()
         logging.info("Environment connection closed safely.")

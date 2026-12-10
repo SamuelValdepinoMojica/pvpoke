@@ -1,0 +1,36 @@
+# Example sweep: matchups x algos x seeds, run N at a time.
+# Usage: python PVPOKE/scripts/run_sweep.py PVPOKE/configs/sweep.example.yaml [--dry-run]
+name: Sweep Example
+
+timesteps: 150000        # steps per run
+n_evals: 10              # intermediate evaluations per run
+eval_episodes: 20
+parallel:  10             # runs at the same time (each uses its own browser + pair_id)
+base_pair_id: 10         # pair_ids base..base+parallel-1 are used
+
+battle_format: 1v1       # 1v1 | 3v3
+observation_mode: minimal   # minimal | full
+league: "1500 gobattleleague"
+
+wandb: true
+wandb_project: pvpoke-rl-cmpfix   # separate project: runs before the CMP fix used the old priority rule
+
+# Results go to <output_dir>/<algo>/<run>. A new folder, so runs that already have a
+# final_eval.json from the old rule are not skipped.
+output_dir: PVPOKE/outputs/sweep_cmpfix
+
+algos: [ppo, dqn, a2c]            # ppo | dqn | a2c
+seeds: [0, 1, 2, 3, 4]
+
+# Teams: CSV lines "pokemon,fast,charged1,charged2", separated by ';'.
+# Only the name = recommended moveset.
+# Battle rating of Mantine in the PvPoke simulator (1v1, shields 2-2)
+matchups:
+  - {name: mantine_vs_gligar, ally: "mantine", enemy: "gligar"}         # favorable (586)
+  - {name: mantine_vs_skarmory, ally: "mantine", enemy: "skarmory"}     # even (475)
+  - {name: mantine_vs_mandibuzz, ally: "mantine", enemy: "mandibuzz"}   # unfavorable (400)
+  - {name: mantine_vs_vigoroth, ally: "mantine", enemy: "vigoroth"}   # 427, most affected by the CMP fix
+
+# Optional extra arguments forwarded to each algorithm's training script
+# extra_args:
+#   ppo: ["--learning-rate", "0.0003"]
