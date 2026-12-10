@@ -4,7 +4,9 @@ src/articles/article-assets
 /PVPOKE/PPO
 /PVPOKE/logs
 /PVPOKE/ppo_pvpoke_tensorboard
-/PVPOKE/models
+/PVPOKE/models/*
+# the fixed model used by the Eval workflow is versioned
+!/PVPOKE/models/ci/
 /PVPOKE/dqn_pvpoke_tensorboard
 /PVPOKE/ppo_pvpoke_final
 /PVPOKE/a2c_pvpoke_tensorboard

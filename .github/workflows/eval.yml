@@ -1,0 +1,78 @@
+name: Eval
+
+# Slower than CI, so it only runs when something that can change the results changes.
+on:
+  push:
+    paths:
+      - "src/js/**"
+      - "PVPOKE/environment/**"
+      - "PVPOKE/scripts/eval_check.py"
+      - "PVPOKE/models/ci/**"
+      - ".github/workflows/eval.yml"
+  workflow_dispatch:
+
+jobs:
+  eval-model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: .github/workflows/eval.yml
+
+      - name: Levantar Docker (simulador + broker)
+        run: docker compose -f docker/docker-compose.yml up -d --build
+
+      - name: Esperar a que la web y el broker respondan
+        run: |
+          for i in $(seq 1 30); do
+            curl -sf http://localhost/pvpoke/src/train/ > /dev/null && break
+            sleep 2
+          done
+          for i in $(seq 1 30); do
+            curl -s -o /dev/null http://localhost:8000/ && break
+            sleep 2
+          done
+          curl -sf http://localhost/pvpoke/src/train/ > /dev/null
+          curl -s -o /dev/null http://localhost:8000/
+
+      # Same versions as the machine where the model was trained.
+      - name: Instalar torch (solo CPU)
+        timeout-minutes: 8
+        run: pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Instalar dependencias de Python
+        timeout-minutes: 5
+        run: >
+          pip install numpy==1.26.4 gymnasium==0.29.1 stable-baselines3==2.7.1
+          sb3-contrib==2.6.0 websockets nest_asyncio playwright
+
+      - name: Instalar Chromium para Playwright
+        timeout-minutes: 5
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: playwright install --with-deps chromium
+
+      - name: Abrir la batalla en el navegador (segundo plano)
+        run: |
+          nohup python PVPOKE/scripts/browser_runner.py --pair-id 0 \
+            --ally mantine --enemy gligar \
+            --ready-file ready.txt --duration 600 > browser.log 2>&1 &
+          for i in $(seq 1 60); do
+            [ -f ready.txt ] && exit 0
+            sleep 2
+          done
+          echo "La batalla no arrancó"; cat browser.log; exit 1
+
+      - name: Evaluar el modelo (20 episodios, mínimo 15 victorias)
+        run: python PVPOKE/scripts/eval_check.py --pair-id 0 --episodes 20 --min-wins 15
+
+      - name: Logs si algo falló
+        if: failure()
+        run: |
+          echo "--- navegador ---"; cat browser.log || true
+          docker compose -f docker/docker-compose.yml logs
