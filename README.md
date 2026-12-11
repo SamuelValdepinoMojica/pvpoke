@@ -151,14 +151,15 @@ docker compose ps
 # pvpoke-fastapi-prod     Up             →  ws://localhost:8000/ws
 ```
 
-### Step 2 — Configure teams via the PvPoke web interface
+### Step 2 — Choose how to set up the battle
 
-> **This step is required before training.** Teams are not configured in code — they are set through the PvPoke GUI.
+**Automated (recommended).** The scripts open the page in a browser, load both teams and start the battle for you, so there is nothing to click. Teams are passed on the command line (`--ally`, `--enemy`). Use `launch_run.py` for one training run and `run_sweep.py` for many (see [Automated runs](#automated-runs-and-multi-seed-sweeps)), or `demo.py` to watch the included model play (see Step 6).
+
+**Manual.** Only needed if you run a `train_*.py` script or a notebook directly:
 
 1. Open `http://localhost/pvpoke/src/train/` in your browser.
-2. Navigate to the battle simulator section.
-3. Select the Pokémon teams for both players.
-4. The simulator will retain the team configuration for the training session.
+2. Select the Pokémon teams for both players.
+3. Press **Train Fast** and leave the page open while the script runs.
 
 ### Step 3 — Set up your local Python environment
 
@@ -254,6 +255,16 @@ python PVPOKE/scripts/train_ppo.py --run-name gligar_vs_whiscash --wandb --wandb
 Use `WANDB_MODE=offline` to keep data local and upload later with `wandb sync`.
 
 ### Step 6 — Evaluate a trained agent
+
+**Watch it play.** With the Docker stack running, one command opens a browser window and plays the included PPO model (Mantine vs Gligar) with animations. It needs the Python environment of Step 3 and `playwright install chromium`.
+
+```bash
+python PVPOKE/scripts/demo.py                  # 5 battles
+python PVPOKE/scripts/demo.py --episodes 10
+python PVPOKE/scripts/demo.py --speed fast     # training speed, no animations
+```
+
+**Measure your own model.** `play.py` needs the training page open (manual setup of Step 2):
 
 ```bash
 # Evaluate PPO model
@@ -375,6 +386,9 @@ pvpoke/
     │   ├── play.py
     │   ├── browser_runner.py         # Headless browser: sets up teams and starts training mode
     │   ├── launch_run.py             # One full run (browser + training)
+    │   ├── demo.py                   # Watch the included model play in a browser window
+    │   ├── smoke_test.py             # CI: random episodes must finish
+    │   ├── eval_check.py             # CI: the fixed model must keep winning
     │   ├── run_sweep.py              # Parallel sweep from a YAML
     │   └── summarize_results.py      # Results table (win rate mean ± std)
     └── outputs/                      # Training logs, checkpoints, TensorBoard

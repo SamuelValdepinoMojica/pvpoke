@@ -20,6 +20,7 @@ var BattlerMaster = (function () {
 			var players;
 			var phase; 
 			var activePokemon = []; // The currently active Pokemon
+			var gameOverTimeout; // Pending switch to the end screen
 
 			var multiSelectors = [];
 
@@ -167,6 +168,9 @@ var BattlerMaster = (function () {
 				}
 				
 
+				// An agent resets within milliseconds: without this, the end screen of the previous
+				// battle would hide the one that just started.
+				clearTimeout(gameOverTimeout);
 				$("body").addClass("battle-active");
 
 				// Scroll to the top of the page
@@ -302,7 +306,7 @@ var BattlerMaster = (function () {
 									break;
 							}
 
-							setTimeout(function(){
+							gameOverTimeout = setTimeout(function(){
 								$("body").removeClass("battle-active");
 								$(".battle-window").attr("phase","game_over_screen");
 								self.displayEndGameStats();

@@ -1741,8 +1741,10 @@ function Battle(){
 		}
 		gameClient.lastEnemyChargedMoveTime = null;
 		
-		if (I_WANT_PAUSE && train) {
-			
+		// When an agent drives the battle, answer the reset right away in every speed. With a
+		// countdown (Evaluate speed) the main loop sent the previous battle's result first.
+		if (I_WANT_PAUSE) {
+
 			
 			countdown = 0;
 			clearInterval(countdownInterval);
@@ -1762,8 +1764,10 @@ function Battle(){
 			lastEnergy = 0;
 			IS_GAME_PAUSED = true;
 			phase = "neutral";
+			if(!train)
+				self.dispatchUpdate();
 		}
-		else{		
+		else{
 			var countdownInterval = setInterval(function(){
 			countdown--;
 
