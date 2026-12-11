@@ -37,6 +37,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Your team as CSV lines separated by ';' (e.g. \"mantine,WING_ATTACK,AERIAL_ACE,BUBBLE_BEAM\"). Default: random")
     p.add_argument("--enemy", default=None,
                    help="Opponent team, same format as --ally. Default: random")
+    p.add_argument("--speed", default="fast", choices=["fast", "evaluate"],
+                   help="fast: for training. evaluate: slower and animated, to watch (from the next reset on)")
     p.add_argument("--screenshot", default=None, help="Save a screenshot of the battle page to this path")
     p.add_argument("--headed", action="store_true", help="Show the browser window")
     p.add_argument("--duration", type=int, default=180, help="Seconds to keep the page open (0 = until Ctrl+C)")
@@ -108,6 +110,10 @@ def main() -> None:
 
         print("Clicking Train Fast")
         page.click("button.battle-btn-fast")
+        if args.speed == "evaluate":
+            # "Train Fast" is still needed to start the pause-and-wait mode; the selector then
+            # changes the timers, which apply to the battle created by the next reset.
+            page.select_option("#train-selector", "train-150")
 
         # Verify the real teams from the first state the page sends to Python.
         for _ in range(100):
