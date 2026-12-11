@@ -18,13 +18,13 @@ This repository provides a **Gymnasium-compatible reinforcement learning environ
 
 The system bridges a JavaScript/PHP battle simulator with a Python DRL ecosystem through a **FastAPI WebSocket broker**, orchestrated with Docker Compose for one-command reproducible setup.
 
-
 <p align="center">
   <img src="docs/battle_demo.gif" alt="Mantine (RL agent) battling Gligar in PvPoke" width="300">
   <br>
   <em>Trained PPO agent (Mantine) vs. the simulator AI (Gligar), 1v1.</em>
 </p>
----
+
+
 
 ## Key Features
 
@@ -86,6 +86,8 @@ Notes:
 - Mandibuzz with PPO (9.0% ± 20.1) is driven by one seed; the others stay near 0%.
 - Hyperparameters were not tuned for this environment (defaults in `train_*.py`): PPO lr 3e-4, n_steps 2048, batch 64, 10 epochs, gamma 0.99; DQN lr 1e-4, buffer 50,000, learning starts 10,000, batch 128, gamma 0.999; A2C lr 1e-4, n_steps 10, gamma 0.99; all with a [128, 64, 32] network.
 - An earlier version of the simulator gave the agent charge move priority in half of the episodes regardless of Attack (the per-episode priority flag cancelled the Attack bonus). With that bug Mantine vs. Vigoroth gave exactly 50% for PPO; with the rule fixed it is 0%. Results obtained before commit `1523f9161` are not comparable.
+
+Training curves and final win rates for the 60 runs of this sweep: [W&B report](https://forge.coreweave.com/wandb/svaldespinomojica-ipn/pvpoke-rl-cmpfix/reports/PvPoke-RL-PPO-vs-DQN-vs-A2C-across-four-matchups--VmlldzoxODQzMzg4Ng?accessToken=x7rtoej976qahn29lpnuvxgx0v6vq3cnhsophkghda6ofm96ehb83aeq8vx695k1).
 
 ---
 
