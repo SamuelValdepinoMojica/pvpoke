@@ -18,6 +18,12 @@ This repository provides a **Gymnasium-compatible reinforcement learning environ
 
 The system bridges a JavaScript/PHP battle simulator with a Python DRL ecosystem through a **FastAPI WebSocket broker**, orchestrated with Docker Compose for one-command reproducible setup.
 
+
+<p align="center">
+  <img src="docs/battle_demo.gif" alt="Mantine (RL agent) battling Gligar in PvPoke" width="300">
+  <br>
+  <em>Trained PPO agent (Mantine) vs. the simulator AI (Gligar), 1v1.</em>
+</p>
 ---
 
 ## Key Features
