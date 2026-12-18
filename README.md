@@ -352,6 +352,34 @@ Both the Python agent and the PvPoke JS simulator connect as named clients and c
 
 ---
 
+## Changes to the original simulator
+
+The original PvPoke code ends at commit `134f0c6c5`; everything after it belongs to this project. The full diff of the simulator is `git diff 134f0c6c5 HEAD -- src`.
+
+### `src/js/battle/Battle.js` (main change)
+- **`PokemonGameClient`** (new, top of the file): WebSocket client for the FastAPI broker. It receives the agent's
+  discrete actions (`fast`, `charged1`, `charged2`, `shield`, `no_shield`, `switch1`, `switch2`, `wait`), handles
+  `reset` / `reset_random`, and sends the game state as JSON: both teams (the enemy's moves are revealed only once used),
+  reward, `done`, the valid actions, the normalization constants (the normalization itself is done in Python) and
+  diagnostic info (charge move priority, Attack stats, per-turn log of charged moves).
+- **`emulatestep()`** (new): the turn logic for agent-driven battles. Upstream `emulate()` only looped over `step()`;
+  `emulate()` still exists, but its loop now calls `emulatestep()` instead.
+- **`processAction()`**: when the opponent throws a charged move, the battle now waits for the agent's shield
+  decision (`pendingChargedMove`) before resolving it.
+
+### Other changes
+- `src/js/training/BattleInterface.js`: reset driven from Python (`reset` / `reset_random`), buttons for manual actions,
+  animations skipped when training, the end screen of a finished battle no longer hides the next one, and the call to
+  `postTraining.php` is disabled.
+- `src/js/training/TrainingSetupInterface.js`: global variables for speed, pause and actions, and the "Train Fast" button.
+- `src/js/training/MatchHandler.js`: opens and closes the WebSocket client, and a `bothRandom` mode (random teams for both sides).
+- `src/js/training/TrainingAI.js`: support for 1v1 (`partySize == 1`).
+- `src/train/index.php`: 1v1 format, "Train Fast" button, pause toggle and speed selector (Normal / Evaluate / Fast).
+- `src/modules/developer-panel.php`: one button per agent action, to test them manually.
+- `src/data/training/teams/gobattleleague copy/*.json` (new): team pools used for training.
+
+---
+
 ## Repository Structure
 
 ```
